@@ -1,0 +1,25 @@
+# Render Blueprint: creates the backend service from this repo.
+# Secrets are marked sync:false, so Render asks you for each value in its dashboard.
+services:
+  - type: web
+    name: promptly-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VERCEL_TOKEN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: DAILY_TOKEN_LIMIT
+        value: "100000"
