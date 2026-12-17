@@ -67,7 +67,8 @@ def is_admin(user: dict) -> bool:
 
 
 def daily_limit() -> int:
-    return int(os.environ.get("DAILY_TOKEN_LIMIT", "200000"))
+    # A blank value (DAILY_TOKEN_LIMIT=) means "not set", not a crash.
+    return int(os.environ.get("DAILY_TOKEN_LIMIT", "").strip() or "200000")
 
 
 def usage_for(user: dict) -> dict:
