@@ -92,6 +92,34 @@ def get_files(project_id: int, user: dict = Depends(auth.require_user)):
     return db.get_all_files(project_id)
 
 
+@app.get("/projects/{project_id}/versions")
+def get_versions(project_id: int, user: dict = Depends(auth.require_user)):
+    owned_project(user, project_id)
+    return db.list_versions(project_id)
+
+
+@app.get("/projects/{project_id}/versions/{version_id}/files")
+def get_version_files(project_id: int, version_id: int, user: dict = Depends(auth.require_user)):
+    owned_project(user, project_id)
+    files = db.get_version_files(project_id, version_id)
+    if files is None:
+        raise HTTPException(status_code=404, detail="Version not found")
+    return files
+
+
+@app.post("/projects/{project_id}/versions/{version_id}/restore")
+def restore_version(project_id: int, version_id: int, user: dict = Depends(auth.require_user)):
+    owned_project(user, project_id)
+    if _running_project(user["id"]) == project_id:
+        raise HTTPException(
+            status_code=409,
+            detail="This project is still building. Stop it or wait, then restore.",
+        )
+    if not db.restore_version(project_id, version_id):
+        raise HTTPException(status_code=404, detail="Version not found")
+    return db.get_all_files(project_id)
+
+
 @app.post("/projects/{project_id}/chat/stream")
 def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.require_user)):
     # Every check happens BEFORE streaming starts: after the first byte the status is fixed at 200.
@@ -136,6 +164,11 @@ def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.req
             if _active_runs.get(user["id"], (None,))[0] == project_id:
                 del _active_runs[user["id"]]
             db.add_usage(user["id"], used)
+            try:
+                # Save what the build produced as a version. Skipped if no file changed.
+                db.snapshot_project(project_id, " ".join(req.msg.split()))
+            except Exception:
+                log.exception("could not save a version for project %s", project_id)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
