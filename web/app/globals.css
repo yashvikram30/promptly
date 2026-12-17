@@ -1,26 +1,130 @@
 @import "tailwindcss";
 
+/* Dark mode is driven by a "dark" class on <html> (set by the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Colors that flip between light and dark. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f7f6ff;
+  --fg: #0d0e2a;
+  --soft: #cdd0ff;
+  --raised: #ffffff;
+  --accent: #2a2bf0;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0b0c22;
+  --fg: #ecebff;
+  --soft: #16183f;
+  --raised: #171941;
+  --accent: #a5a7ff;
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* brand colors: the same in both modes */
+  --color-ultra: #2a2bf0;
+  --color-marker: #ffe14d;
+  --color-peri: #cdd0ff;
+  --color-night: #0d0e2a;
+  --color-snow: #f7f6ff;
+
+  /* flipping colors */
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-soft: var(--soft);
+  --color-raised: var(--raised);
+  --color-accent: var(--accent);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-display);
+}
+
+/* ---------- landing page ---------- */
+
+.display {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 88;
+  font-optical-sizing: auto;
+}
+
+.caret {
+  display: inline-block;
+  width: 0.52em;
+  height: 0.9em;
+  margin-left: 0.08em;
+  background: var(--color-marker);
+  transform: translateY(0.1em);
+  animation: blink 1.1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes press {
+  0%, 100% { transform: none; }
+  50% { transform: translate(2px, 2px); }
+}
+
+.log-line { animation: pop 0.25s ease-out both; }
+.press { animation: press 0.3s ease-in-out; }
+
+/* The little bakery site that the hero demo "builds". Stage 1 is the page
+   before style.css exists; stage 2 is the finished page. */
+.crumb { font-size: 12px; line-height: 1.45; height: 100%; overflow: hidden; background: #fff; color: #000; }
+.crumb[data-stage="0"] > * { display: none; }
+.crumb[data-stage="1"] { font-family: Georgia, "Times New Roman", serif; padding: 12px; }
+.crumb[data-stage="1"] h1 { font-size: 24px; font-weight: bold; margin: 12px 0 6px; }
+.crumb[data-stage="1"] h2 { font-size: 16px; font-weight: bold; margin: 10px 0 4px; }
+.crumb[data-stage="1"] a { color: #0000ee; text-decoration: underline; margin-right: 8px; }
+.crumb[data-stage="1"] ul { list-style: disc; padding-left: 18px; }
+.crumb[data-stage="1"] li span { margin-left: 8px; }
+
+.crumb[data-stage="2"], .crumb[data-stage="3"] {
+  font-family: var(--font-display);
+  background: #ffeede;
+  color: #3b2415;
+  animation: pop 0.4s ease-out;
+}
+.crumb[data-stage="2"] header, .crumb[data-stage="3"] header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 16px; font-size: 13px;
+}
+.crumb[data-stage="2"] header b, .crumb[data-stage="3"] header b { font-size: 17px; letter-spacing: -0.02em; }
+.crumb[data-stage="2"] a, .crumb[data-stage="3"] a { color: inherit; text-decoration: none; margin-left: 12px; }
+.crumb[data-stage="2"] .hero, .crumb[data-stage="3"] .hero { padding: 18px 16px 16px; }
+.crumb[data-stage="2"] h1, .crumb[data-stage="3"] h1 {
+  font-size: 30px; line-height: 0.95; font-weight: 800; letter-spacing: -0.03em;
+  font-variation-settings: "wdth" 82; margin: 0 0 8px; color: #7a2e0e;
+}
+.crumb[data-stage="2"] .hero p, .crumb[data-stage="3"] .hero p { margin: 0 0 12px; max-width: 26ch; }
+.crumb[data-stage="2"] .btn, .crumb[data-stage="3"] .btn {
+  display: inline-block; margin: 0; padding: 6px 12px; border-radius: 999px;
+  background: #7a2e0e; color: #ffeede;
+}
+.crumb[data-stage="2"] .menu, .crumb[data-stage="3"] .menu { padding: 6px 16px 12px; }
+.crumb[data-stage="2"] h2, .crumb[data-stage="3"] h2 { font-size: 12px; margin: 0 0 4px; font-weight: 700; }
+.crumb[data-stage="2"] ul, .crumb[data-stage="3"] ul { list-style: none; padding: 0; margin: 0; }
+.crumb[data-stage="2"] li, .crumb[data-stage="3"] li {
+  display: flex; justify-content: space-between; padding: 4px 0;
+  border-bottom: 1px dashed rgba(122, 46, 14, 0.3);
+}
+.crumb[data-stage="2"] .hours, .crumb[data-stage="3"] .hours { padding: 0 16px 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .caret, .log-line, .press, .crumb { animation: none !important; }
 }
