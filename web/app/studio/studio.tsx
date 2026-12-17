@@ -20,8 +20,10 @@ import {
   type Me,
   type Project,
 } from "@/lib/api";
+import { useBackendReady } from "@/lib/backend";
 import { buildSrcDoc } from "@/lib/preview";
 import ThemeToggle from "../theme-toggle";
+import { WakingScreen } from "../waking";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marker";
@@ -41,6 +43,8 @@ function fmt(n: number): string {
 
 export default function Studio() {
   const router = useRouter();
+  const { ready, wasWaking, seconds } = useBackendReady();
+  const [wakeDone, setWakeDone] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -61,6 +65,7 @@ export default function Studio() {
 
   // Who is signed in? Signed-out visitors go to /login. Then load their projects.
   useEffect(() => {
+    if (!ready) return; // the server may still be waking up
     getMe()
       .then((m) => {
         setMe(m);
@@ -70,7 +75,7 @@ export default function Studio() {
         if (err instanceof AuthError) router.replace("/login");
         else setError("Cannot reach the backend. Is FastAPI running on port 8000?");
       });
-  }, [router]);
+  }, [ready, router]);
 
   /** Shows the server's own message (for example the token limit), or a fallback. */
   function fail(err: unknown, fallback: string) {
@@ -201,6 +206,9 @@ export default function Studio() {
   const canDeploy = activeId !== null && "index.html" in files && !running && !deploying;
 
   if (!me) {
+    if (!error && wasWaking && !wakeDone) {
+      return <WakingScreen seconds={seconds} ready={ready} onContinue={() => setWakeDone(true)} />;
+    }
     return (
       <div className="display grid h-screen place-items-center bg-bg px-6 text-center text-lg text-fg/60">
         {error ?? "Checking your session…"}

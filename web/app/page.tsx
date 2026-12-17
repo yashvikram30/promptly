@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Demo from "./demo";
 import ThemeToggle from "./theme-toggle";
+import Warmup from "./warmup";
 
 // Where the main button goes. The studio sends signed-out visitors on to /login.
 const START_HREF = "/studio";
@@ -61,6 +62,7 @@ const PROMISES = [
 export default function Home() {
   return (
     <div className="display bg-bg text-fg">
+      <Warmup />
       {/* hero */}
       <section className="bg-ultra text-white">
         <header className="mx-auto flex max-w-7xl items-center justify-between px-6 py-6 md:px-10">

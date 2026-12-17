@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { getMe } from "@/lib/api";
+import { useBackendReady } from "@/lib/backend";
 import ThemeToggle from "../theme-toggle";
+import { WakingScreen } from "../waking";
 
 const MESSAGES: Record<string, string> = {
   denied: "Google sign-in was cancelled. You can try again.",
@@ -28,13 +30,20 @@ function GoogleG() {
 export default function LoginCard() {
   const router = useRouter();
   const error = useSearchParams().get("error");
+  const { ready, wasWaking, seconds } = useBackendReady();
+  const [dismissed, setDismissed] = useState(false);
 
-  // Already signed in? Skip this page.
+  // Already signed in? Skip this page. (Waits until the server is awake.)
   useEffect(() => {
+    if (!ready) return;
     getMe()
       .then(() => router.replace("/studio"))
       .catch(() => {});
-  }, [router]);
+  }, [ready, router]);
+
+  if (wasWaking && !dismissed) {
+    return <WakingScreen seconds={seconds} ready={ready} onContinue={() => setDismissed(true)} />;
+  }
 
   return (
     <main className="display flex min-h-screen flex-col bg-ultra text-white">
@@ -60,7 +69,15 @@ export default function LoginCard() {
             </p>
           )}
 
-          {/* A real page load, not a fetch: the server answers with a redirect to Google. */}
+          {!ready ? (
+            <span
+              aria-disabled="true"
+              className="mt-8 flex items-center justify-center rounded-lg border-2 border-fg/20 bg-fg/10 px-5 py-3.5 text-lg font-bold text-fg/50"
+            >
+              Connecting to the server…
+            </span>
+          ) : (
+          /* A real page load, not a fetch: the server answers with a redirect to Google. */
           <a
             href="/api/auth/google/login"
             className="mt-8 flex items-center justify-center gap-3 rounded-lg border-2 border-night bg-white px-5 py-3.5 text-lg font-bold text-night shadow-[5px_5px_0_0_var(--color-night)] transition-transform hover:-translate-x-px hover:-translate-y-px active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ultra dark:focus-visible:outline-marker"
@@ -68,6 +85,7 @@ export default function LoginCard() {
             <GoogleG />
             Continue with Google
           </a>
+          )}
 
           <p className="mt-6 text-[15px] text-fg/60">
             Promptly reads your name, email address and profile picture. Nothing else.

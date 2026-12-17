@@ -38,6 +38,15 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/warm")
+def warm():
+    """Wakes the database (Neon sleeps when idle). The web app calls this as soon as a
+    page opens, so the first real request is fast. /health stays free of database work."""
+    with db.connect() as conn:
+        conn.execute("SELECT 1")
+    return {"status": "ok"}
+
+
 @app.get("/usage")
 def usage(user: dict = Depends(auth.require_user)):
     return auth.usage_for(user)

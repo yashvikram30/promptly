@@ -125,6 +125,19 @@ body {
 }
 .crumb[data-stage="2"] .hours, .crumb[data-stage="3"] .hours { padding: 0 16px 12px; }
 
+@keyframes slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+@keyframes floatup {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-28px); }
+}
+
+.indeterminate { animation: slide 1.4s ease-in-out infinite; }
+.floatup { animation: floatup 0.5s ease-out forwards; }
+
 @media (prefers-reduced-motion: reduce) {
-  .caret, .log-line, .press, .crumb { animation: none !important; }
+  .caret, .log-line, .press, .crumb, .indeterminate, .floatup { animation: none !important; }
 }
