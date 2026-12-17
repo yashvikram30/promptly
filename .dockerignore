@@ -1,0 +1,10 @@
+.venv/
+web/
+.git/
+.env
+.env.*
+*.db
+__pycache__/
+guide/
+.vscode/
+*.md
