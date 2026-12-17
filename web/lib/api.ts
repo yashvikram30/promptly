@@ -119,13 +119,15 @@ export async function deployProject(id: number): Promise<{ url: string; live: bo
 }
 
 // Version history: a full copy of the files is saved after each build.
+export type VersionFile = { path: string; status: "A" | "M" | "D"; add: number; del: number };
 export type Version = {
   id: number;
   label: string;
-  added: number;
-  changed: number;
-  removed: number;
+  hash: string; // short content hash, like a git commit id
   created_at: string;
+  files: VersionFile[]; // what this version changed compared with the one before it
+  add: number; // lines added in total
+  del: number; // lines removed in total
   current: boolean;
 };
 
