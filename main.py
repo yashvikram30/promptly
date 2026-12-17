@@ -1,4 +1,5 @@
 import json
+import logging
 import mimetypes
 import secrets
 import time
@@ -11,6 +12,9 @@ import agent
 import auth
 import db
 import deploy
+
+log = logging.getLogger("promptly")
+ERROR_MESSAGE = "Something went wrong while building. Try sending your message again."
 
 app = FastAPI(title="Promptly")
 db.init_db()
@@ -103,6 +107,11 @@ def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.req
             if reply:
                 db.save_message(project_id, "user", req.msg)
                 db.save_message(project_id, "assistant", reply)
+        except Exception:
+            # The status line (200) is already sent, so tell the browser inside the stream.
+            # The details go to the server log, never to the user.
+            log.exception("agent run failed for project %s", project_id)
+            yield "data: " + json.dumps({"type": "error", "message": ERROR_MESSAGE}) + "\n\n"
         finally:
             # Runs on success, on errors and when the browser disconnects mid-run.
             db.add_usage(user["id"], used)
