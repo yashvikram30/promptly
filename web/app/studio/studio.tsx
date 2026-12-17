@@ -15,7 +15,6 @@ import {
   listProjects,
   logout,
   streamChat,
-  type ChatMessage,
   type Files,
   type Me,
   type Project,
@@ -29,6 +28,18 @@ const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marker";
 
 type Step = { id: number; label: string };
+// The chat is one list, in the order things happened: your message, the agent's steps, its reply.
+type Item =
+  | { kind: "msg"; role: "user" | "assistant"; content: string }
+  | { kind: "steps"; steps: Step[] };
+
+/** Adds a step to the newest step group (which is the last item while a run is going). */
+function addStep(items: Item[], label: string): Item[] {
+  const last = items[items.length - 1];
+  if (last?.kind !== "steps") return [...items, { kind: "steps", steps: [{ id: 0, label }] }];
+  const steps = [...last.steps, { id: last.steps.length, label }];
+  return [...items.slice(0, -1), { kind: "steps", steps }];
+}
 
 function stepLabel(name: string, path: string): string {
   if (name === "write_file") return `Writing ${path}`;
@@ -48,9 +59,10 @@ export default function Studio() {
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
   const [files, setFiles] = useState<Files>({});
-  const [steps, setSteps] = useState<Step[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [input, setInput] = useState("");
   const [newName, setNewName] = useState("");
   const [running, setRunning] = useState(false);
@@ -62,6 +74,10 @@ export default function Studio() {
   const abortRef = useRef<AbortController | null>(null);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatEnd = useRef<HTMLDivElement | null>(null);
+  // Slow requests finish after you have moved on. These let late answers be ignored.
+  const activeRef = useRef<number | null>(null); // the project on screen right now
+  const loadSeq = useRef(0); // the newest project load wins
+  const runSeq = useRef(0); // the newest agent run wins
 
   // Who is signed in? Signed-out visitors go to /login. Then load their projects.
   useEffect(() => {
@@ -100,24 +116,49 @@ export default function Studio() {
   // Keep the newest message in view.
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, steps]);
+  }, [items]);
+
+  // A seconds counter while the agent works, so a long wait does not look stuck.
+  useEffect(() => {
+    if (!running) return;
+    const start = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => {
+      clearInterval(timer);
+      setElapsed(0);
+    };
+  }, [running]);
 
   const srcDoc = useMemo(() => buildSrcDoc(files), [files]);
   const fileNames = Object.keys(files);
 
   async function openProject(id: number) {
+    if (id === activeRef.current) return;
+    // Leaving a project stops its run. Clear everything now, so nothing from the
+    // old project stays on screen while the new one loads.
     abortRef.current?.abort();
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    runSeq.current++;
+    const seq = ++loadSeq.current;
+    activeRef.current = id;
     setActiveId(id);
-    setSteps([]);
+    setRunning(false);
+    setItems([]);
+    setFiles({});
+    setLiveUrl(null);
     setError(null);
     setDeployNote(null);
+    setLoading(true);
     try {
       const [msgs, fs, dep] = await Promise.all([getMessages(id), getFiles(id), getDeployment(id)]);
-      setMessages(msgs);
+      if (seq !== loadSeq.current) return; // you already moved to another project
+      setItems(msgs.map((m) => ({ kind: "msg", role: m.role, content: m.content })));
       setFiles(fs);
       setLiveUrl(dep?.url ?? null);
     } catch (err) {
-      fail(err, "Could not load that project.");
+      if (seq === loadSeq.current) fail(err, "Could not load that project.");
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
     }
   }
 
@@ -139,7 +180,9 @@ export default function Studio() {
   function scheduleRefresh(id: number) {
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
     refreshTimer.current = setTimeout(() => {
-      getFiles(id).then(setFiles).catch(() => {});
+      getFiles(id)
+        .then((fs) => activeRef.current === id && setFiles(fs))
+        .catch(() => {});
     }, 300);
   }
 
@@ -149,53 +192,76 @@ export default function Studio() {
     if (!text || activeId === null || running) return;
 
     const id = activeId;
+    const run = ++runSeq.current;
+    const current = () => activeRef.current === id && runSeq.current === run;
     const controller = new AbortController();
     abortRef.current = controller;
+    let finished = false; // got a reply or an error from the server
 
     setInput("");
     setError(null);
-    setSteps([]);
     setRunning(true);
-    setMessages((m) => [...m, { role: "user", content: text }]);
+    setItems((it) => [
+      ...it,
+      { kind: "msg", role: "user", content: text },
+      { kind: "steps", steps: [] },
+    ]);
 
     try {
       await streamChat(
         id,
         text,
         (event) => {
+          if (!current()) return;
           if (event.type === "tool") {
-            setSteps((s) => [...s, { id: s.length, label: stepLabel(event.name, event.path) }]);
+            setItems((it) => addStep(it, stepLabel(event.name, event.path)));
+          } else if (event.type === "reply") {
+            finished = true;
+            setItems((it) => [...it, { kind: "msg", role: "assistant", content: event.text }]);
           } else {
-            setMessages((m) => [...m, { role: "assistant", content: event.text }]);
+            finished = true;
+            setError(event.message);
           }
           scheduleRefresh(id);
         },
         controller.signal,
       );
+      if (current() && !finished) {
+        setError("The connection closed before the agent finished. Try sending it again.");
+      }
     } catch (err) {
+      if (!current()) return; // you left this project, so this run is no longer shown
       if ((err as Error).name === "AbortError") {
-        setMessages((m) => [...m, { role: "assistant", content: "Stopped." }]);
+        setItems((it) => [...it, { kind: "msg", role: "assistant", content: "Stopped." }]);
       } else {
         fail(err, "Something went wrong while building. Try again.");
       }
     } finally {
-      setRunning(false);
-      getFiles(id).then(setFiles).catch(() => {});
-      refreshUsage();
+      if (current()) {
+        setRunning(false);
+        // Drop the step group if the agent never used a tool.
+        setItems((it) => it.filter((i) => !(i.kind === "steps" && i.steps.length === 0)));
+        getFiles(id)
+          .then((fs) => activeRef.current === id && setFiles(fs))
+          .catch(() => {});
+        refreshUsage();
+      }
     }
   }
 
   async function deploy() {
     if (activeId === null || deploying) return;
+    const id = activeId;
     setDeploying(true);
     setError(null);
     setDeployNote(null);
     try {
-      const result = await deployProject(activeId);
+      const result = await deployProject(id);
+      if (activeRef.current !== id) return; // you switched projects while it deployed
       setLiveUrl(result.url);
       if (!result.live) setDeployNote("Deployed. The link may take a few more seconds to start working.");
     } catch (err) {
-      fail(err, "Deploy failed. Try again.");
+      if (activeRef.current === id) fail(err, "Deploy failed. Try again.");
     } finally {
       setDeploying(false);
     }
@@ -320,45 +386,54 @@ export default function Studio() {
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
-          {active && messages.length === 0 && !running && (
+          {loading && <p className="text-[15px] text-fg/60">Loading project…</p>}
+          {active && !loading && items.length === 0 && !running && (
             <p className="text-[15px] text-fg/60">
               Describe the site you want, for example: “A landing page for a coffee shop called
               Bean There.”
             </p>
           )}
-          {messages.map((m, i) => (
-            <div
-              key={i}
-              className={`max-w-[90%] rounded-lg px-3 py-2 text-[15px] leading-relaxed whitespace-pre-wrap ${
-                m.role === "user"
-                  ? "ml-auto bg-ultra text-white"
-                  : "bg-raised ring-1 ring-fg/15"
-              }`}
-            >
-              {m.content}
-            </div>
-          ))}
-
-          {(running || steps.length > 0) && (
-            <div className="flex flex-wrap gap-2">
-              {steps.map((s, i) => (
-                <span
-                  key={s.id}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-xs ring-1 ${
-                    running && i === steps.length - 1
-                      ? "bg-marker text-night ring-night/40"
-                      : "bg-raised text-fg/70 ring-fg/15"
+          {items.map((item, i) => {
+            if (item.kind === "msg") {
+              return (
+                <div
+                  key={i}
+                  className={`max-w-[90%] rounded-lg px-3 py-2 text-[15px] leading-relaxed whitespace-pre-wrap ${
+                    item.role === "user"
+                      ? "ml-auto bg-ultra text-white"
+                      : "bg-raised ring-1 ring-fg/15"
                   }`}
                 >
-                  <span className="inline-block size-1.5 rounded-full bg-accent" />
-                  {s.label}
-                </span>
-              ))}
-              {running && steps.length === 0 && (
-                <span className="text-xs text-fg/60">Thinking…</span>
-              )}
-            </div>
-          )}
+                  {item.content}
+                </div>
+              );
+            }
+            // The agent's steps, shown where they happened: between your message and its reply.
+            const working = running && i === items.length - 1;
+            if (item.steps.length === 0 && !working) return null;
+            return (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                {item.steps.map((s, k) => (
+                  <span
+                    key={s.id}
+                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-xs ring-1 ${
+                      working && k === item.steps.length - 1
+                        ? "bg-marker text-night ring-night/40"
+                        : "bg-raised text-fg/70 ring-fg/15"
+                    }`}
+                  >
+                    <span className="inline-block size-1.5 rounded-full bg-accent" />
+                    {s.label}
+                  </span>
+                ))}
+                {working && (
+                  <span className="text-xs text-fg/60">
+                    {item.steps.length === 0 ? "Thinking" : "Working"}… {elapsed}s
+                  </span>
+                )}
+              </div>
+            );
+          })}
           {error && <p className="text-[15px] text-red-600 dark:text-red-400">{error}</p>}
           {deployNote && <p className="text-[15px] text-fg/60">{deployNote}</p>}
           <div ref={chatEnd} />
@@ -439,7 +514,7 @@ export default function Studio() {
             />
           ) : (
             <div className="display flex h-full items-center justify-center p-8 text-center text-3xl font-extrabold text-fg/30">
-              {active ? "Your site will appear here." : "Pick a project to start."}
+              {loading ? "Loading project…" : active ? "Your site will appear here." : "Pick a project to start."}
             </div>
           )}
         </div>

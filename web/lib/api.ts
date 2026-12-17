@@ -7,7 +7,8 @@ export type Files = Record<string, string>;
 // Events sent by POST /projects/{id}/chat/stream
 export type AgentEvent =
   | { type: "tool"; name: string; path: string }
-  | { type: "reply"; text: string };
+  | { type: "reply"; text: string }
+  | { type: "error"; message: string };
 
 /** The session is missing or expired: the page should send the user to /login. */
 export class AuthError extends Error {
@@ -79,19 +80,30 @@ export async function streamChat(
   const decoder = new TextDecoder();
   let buffer = "";
 
+  // One event = one "data: {...}" block. A block we cannot read is skipped, not fatal.
+  const emit = (block: string) => {
+    const line = block.split("\n").find((l) => l.startsWith("data: "));
+    if (!line) return;
+    let event: AgentEvent;
+    try {
+      event = JSON.parse(line.slice(6)) as AgentEvent;
+    } catch {
+      return; // malformed event: skip it
+    }
+    onEvent(event);
+  };
+
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    // Normalise line endings, because a proxy may turn "\n" into "\r\n".
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
 
-    // One event = one "data: {...}" block, ended by a blank line.
-    const blocks = buffer.split("\n\n");
+    const blocks = buffer.split("\n\n"); // blocks end with a blank line
     buffer = blocks.pop() ?? ""; // the last piece may be incomplete: keep it
-    for (const block of blocks) {
-      const line = block.split("\n").find((l) => l.startsWith("data: "));
-      if (line) onEvent(JSON.parse(line.slice(6)) as AgentEvent);
-    }
+    blocks.forEach(emit);
   }
+  if (buffer.trim()) emit(buffer); // the stream ended without a final blank line
 }
 
 export type Deployment = { vercel_name: string; url: string } | null;
