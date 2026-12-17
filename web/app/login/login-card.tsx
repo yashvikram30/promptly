@@ -9,11 +9,10 @@ import ThemeToggle from "../theme-toggle";
 import { WakingScreen } from "../waking";
 
 const MESSAGES: Record<string, string> = {
-  denied: "Google sign-in was cancelled. You can try again.",
-  failed: "Sign-in did not complete. Please try again.",
-  unverified: "That Google account's email address is not verified.",
-  not_configured:
-    "Google sign-in is not set up on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env and restart the backend.",
+  denied: "Sign-in was cancelled. Try again.",
+  failed: "Sign-in didn't finish. Try again.",
+  unverified: "That Google email isn't verified.",
+  not_configured: "Google sign-in isn't set up on this server yet.",
 };
 
 function GoogleG() {
@@ -46,22 +45,27 @@ export default function LoginCard() {
   }
 
   return (
-    <main className="display flex min-h-screen flex-col bg-ultra text-white">
-      <header className="flex items-center justify-between px-6 py-6 md:px-10">
-        <Link href="/" className="text-2xl font-extrabold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-marker">
-          promptly<span className="caret" aria-hidden="true" />
-        </Link>
-        <ThemeToggle className="text-peri hover:text-white" />
-      </header>
+    <main className="display grid min-h-screen bg-bg text-fg lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <section className="flex flex-col bg-ultra px-6 py-6 text-white sm:px-10 lg:py-8">
+        <header className="flex items-center justify-between">
+          <Link
+            href="/"
+            className="text-2xl font-extrabold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-marker"
+          >
+            promptly<span className="caret" aria-hidden="true" />
+          </Link>
+          <ThemeToggle className="text-peri hover:text-white" />
+        </header>
+        <p className="my-auto py-12 text-[clamp(2.6rem,5.2vw,4.6rem)] leading-[0.92] font-extrabold tracking-[-0.015em]">
+          Sentence in.
+          <br />
+          Website out.
+        </p>
+      </section>
 
-      <div className="flex flex-1 items-center justify-center px-6 pb-24">
-        <div className="w-full max-w-md rounded-xl border-2 border-night bg-bg p-8 text-fg shadow-[10px_10px_0_0_var(--color-night)]">
-          <h1 className="text-4xl leading-none font-extrabold tracking-[-0.015em]">
-            Sign in to Promptly
-          </h1>
-          <p className="mt-4 text-lg leading-snug text-fg/75">
-            Your projects are saved to your Google account, so only you can open them.
-          </p>
+      <section className="flex items-center justify-center px-6 py-16">
+        <div className="w-full max-w-sm">
+          <h1 className="text-5xl leading-none font-extrabold tracking-[-0.015em]">Sign in</h1>
 
           {error && (
             <p role="alert" className="mt-6 rounded-md bg-red-600/10 px-3 py-2 text-[15px] text-red-700 dark:text-red-300">
@@ -74,24 +78,22 @@ export default function LoginCard() {
               aria-disabled="true"
               className="mt-8 flex items-center justify-center rounded-lg border-2 border-fg/20 bg-fg/10 px-5 py-3.5 text-lg font-bold text-fg/50"
             >
-              Connecting to the server…
+              Connecting…
             </span>
           ) : (
-          /* A real page load, not a fetch: the server answers with a redirect to Google. */
-          <a
-            href="/api/auth/google/login"
-            className="mt-8 flex items-center justify-center gap-3 rounded-lg border-2 border-night bg-white px-5 py-3.5 text-lg font-bold text-night shadow-[5px_5px_0_0_var(--color-night)] transition-transform hover:-translate-x-px hover:-translate-y-px active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ultra dark:focus-visible:outline-marker"
-          >
-            <GoogleG />
-            Continue with Google
-          </a>
+            /* A real page load, not a fetch: the server answers with a redirect to Google. */
+            <a
+              href="/api/auth/google/login"
+              className="mt-8 flex items-center justify-center gap-3 rounded-lg border-2 border-fg bg-white px-5 py-3.5 text-lg font-bold text-night shadow-[5px_5px_0_0_var(--color-fg)] transition-transform hover:-translate-x-px hover:-translate-y-px active:translate-x-[3px] active:translate-y-[3px] active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ultra dark:focus-visible:outline-marker"
+            >
+              <GoogleG />
+              Continue with Google
+            </a>
           )}
 
-          <p className="mt-6 text-[15px] text-fg/60">
-            Promptly reads your name, email address and profile picture. Nothing else.
-          </p>
+          <p className="mt-6 text-sm text-fg/60">We only read your name, email and photo.</p>
         </div>
-      </div>
+      </section>
     </main>
   );
 }
