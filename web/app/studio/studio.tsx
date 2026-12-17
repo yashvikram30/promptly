@@ -22,6 +22,7 @@ import {
 import { useBackendReady } from "@/lib/backend";
 import { buildSrcDoc } from "@/lib/preview";
 import ThemeToggle from "../theme-toggle";
+import Account from "./account";
 import { WakingScreen } from "../waking";
 
 const focusRing =
@@ -56,10 +57,6 @@ function stepLabel(name: string, path: string): string {
   if (name === "read_file") return `Reading ${path}`;
   if (name === "list_files") return "Checking files";
   return name;
-}
-
-function fmt(n: number): string {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
 }
 
 export default function Studio() {
@@ -329,8 +326,6 @@ export default function Studio() {
     );
   }
 
-  const pct = me.usage.limit ? Math.min(100, Math.round((me.usage.used / me.usage.limit) * 100)) : 0;
-
   return (
     <div className="flex h-screen flex-col bg-bg text-fg lg:flex-row">
       {/* Projects */}
@@ -384,55 +379,7 @@ export default function Studio() {
           </button>
         </form>
 
-        <div className="border-t border-white/20 p-3">
-          <div className="flex items-center gap-2.5">
-            {me.picture ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={me.picture} alt="" referrerPolicy="no-referrer" className="size-8 shrink-0 rounded-full" />
-            ) : (
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/20 font-bold">
-                {(me.name || me.email).charAt(0).toUpperCase()}
-              </span>
-            )}
-            <div className="min-w-0 flex-1 leading-tight">
-              <p className="truncate text-[15px] font-semibold">{me.name || me.email}</p>
-              <p className="truncate text-xs text-peri">{me.email}</p>
-            </div>
-            <button
-              onClick={signOut}
-              className={`shrink-0 rounded-md px-2 py-1 text-xs text-peri underline underline-offset-2 hover:text-white ${focusRing}`}
-            >
-              Sign out
-            </button>
-          </div>
-
-          <div className="mt-3 text-xs text-peri">
-            {me.usage.unlimited ? (
-              <p>
-                <span className="rounded bg-marker px-1.5 py-0.5 font-bold text-night">Admin</span>{" "}
-                No daily limit
-              </p>
-            ) : (
-              <>
-                <div
-                  role="progressbar"
-                  aria-label="Tokens used today"
-                  aria-valuemin={0}
-                  aria-valuemax={me.usage.limit ?? 0}
-                  aria-valuenow={me.usage.used}
-                  className="h-1.5 overflow-hidden rounded-full bg-white/20"
-                >
-                  <div className="h-full rounded-full bg-marker" style={{ width: `${pct}%` }} />
-                </div>
-                <p className="mt-1.5">
-                  {outOfTokens
-                    ? "Allowance used. Resets at midnight UTC."
-                    : `${fmt(me.usage.used)} of ${fmt(me.usage.limit ?? 0)} tokens used today`}
-                </p>
-              </>
-            )}
-          </div>
-        </div>
+        <Account me={me} building={anyRunning} onSignOut={signOut} />
       </aside>
 
       {/* Chat */}
