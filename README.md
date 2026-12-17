@@ -51,6 +51,12 @@ Upgrading from the old SQLite version? Run `.venv/bin/python migrate_sqlite.py` 
 | `DATABASE_URL` | PostgreSQL connection string, for example from a free [Neon](https://neon.tech) project (keep `?sslmode=require`) |
 | `VERCEL_TOKEN` | Deploying generated sites. Optional: without it, Deploy returns an error |
 
+### Web app (`web/`)
+
+| Variable | What for |
+|---|---|
+| `BACKEND_URL` | Address of the FastAPI backend. Not a secret. Optional locally (defaults to `http://127.0.0.1:8000`), required for a production build. It is read at build time, so redeploy after changing it. |
+
 ## Known limits
 
 - Static sites only (HTML, CSS, JavaScript). No server-side code.
