@@ -3,6 +3,7 @@
 Storage is PostgreSQL. Set DATABASE_URL in .env, for example (Neon):
     DATABASE_URL=postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require
 """
+import difflib
 import hashlib
 import json
 import os
@@ -382,26 +383,62 @@ def snapshot_project(project_id: int, label: str) -> int | None:
         return _snapshot(conn, project_id, label)
 
 
+def _line_stats(old: str, new: str) -> tuple[int, int]:
+    """Lines added and removed, the way `git diff --stat` counts them."""
+    add = rem = 0
+    for line in difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=0):
+        if line.startswith("+") and not line.startswith("+++"):
+            add += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            rem += 1
+    return add, rem
+
+
+def _file_changes(before: dict[str, str], after: dict[str, str]) -> list[dict]:
+    """Per-file changes from one version to the next: A(dded), M(odified) or D(eleted)."""
+    out = []
+    for path in sorted(set(before) | set(after)):
+        if path not in before:
+            status, (add, rem) = "A", _line_stats("", after[path])
+        elif path not in after:
+            status, (add, rem) = "D", _line_stats(before[path], "")
+        elif before[path] != after[path]:
+            status, (add, rem) = "M", _line_stats(before[path], after[path])
+        else:
+            continue
+        out.append({"path": path, "status": status, "add": add, "del": rem})
+    return out
+
+
 def list_versions(project_id: int) -> list[dict]:
-    """Newest first, without the file contents. `current` marks the one matching the live files."""
+    """Newest first, git-log style: a short hash, the files each version changed and
+    their line counts. `current` marks the version that matches the live files."""
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, label, added, changed, removed, created_at, digest
-            FROM versions WHERE project_id = %s ORDER BY id DESC
+            SELECT id, label, created_at, digest, files
+            FROM versions WHERE project_id = %s ORDER BY id
             """,
             (project_id,),
         ).fetchall()
         live = _digest(get_all_files(project_id))
-    out, found = [], False
-    for r in rows:
-        is_current = not found and r["digest"] == live
-        found = found or is_current
+    out, before = [], {}
+    for r in rows:                       # oldest first, so each is compared with the one before
+        changes = _file_changes(before, r["files"])
+        before = r["files"]
         out.append({
-            "id": r["id"], "label": r["label"], "added": r["added"],
-            "changed": r["changed"], "removed": r["removed"],
-            "created_at": r["created_at"].isoformat(), "current": is_current,
+            "id": r["id"], "label": r["label"], "hash": r["digest"][:7],
+            "created_at": r["created_at"].isoformat(), "files": changes,
+            "add": sum(c["add"] for c in changes), "del": sum(c["del"] for c in changes),
+            "current": False, "_digest": r["digest"],
         })
+    out.reverse()
+    for v in out:                        # the newest version that matches the live files
+        if v["_digest"] == live:
+            v["current"] = True
+            break
+    for v in out:
+        del v["_digest"]
     return out
 
 
