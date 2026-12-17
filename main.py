@@ -266,7 +266,13 @@ def preview(project_id: int, path: str, user: dict = Depends(auth.require_user))
         raise HTTPException(status_code=404, detail=f"File not found: {path}")
 
     media_type = mimetypes.guess_type(path)[0] or "text/plain"
-    # TODO (before real users): generated JS runs on our origin and could call our
-    # API as the user. Fix by serving previews from a separate origin or inside a
-    # sandboxed iframe (Step 5), or by deploying them (Step 6).
-    return Response(content, media_type=media_type)
+    # Generated files are untrusted. "sandbox" makes the browser treat this page as
+    # a foreign origin, so its scripts cannot use the user's cookies to call our API.
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Security-Policy": "sandbox allow-scripts",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
