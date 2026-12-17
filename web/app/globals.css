@@ -130,14 +130,8 @@ body {
   to { transform: translateX(300%); }
 }
 
-@keyframes floatup {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(-28px); }
-}
-
 .indeterminate { animation: slide 1.4s ease-in-out infinite; }
-.floatup { animation: floatup 0.5s ease-out forwards; }
 
 @media (prefers-reduced-motion: reduce) {
-  .caret, .log-line, .press, .crumb, .indeterminate, .floatup { animation: none !important; }
+  .caret, .log-line, .press, .crumb, .indeterminate { animation: none !important; }
 }
