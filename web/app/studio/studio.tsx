@@ -28,6 +28,7 @@ import Account from "./account";
 import History from "./history";
 import SessionCheck from "./session-check";
 import { WakingScreen } from "../waking";
+import { Activity } from "./activity";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marker";
@@ -444,26 +445,7 @@ export default function Studio() {
             const working = running && i === items.length - 1;
             if (item.steps.length === 0 && !working) return null;
             return (
-              <div key={i} className="flex flex-wrap items-center gap-2">
-                {item.steps.map((s, k) => (
-                  <span
-                    key={s.id}
-                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-xs ring-1 ${
-                      working && k === item.steps.length - 1
-                        ? "bg-marker text-night ring-night/40"
-                        : "bg-raised text-fg/70 ring-fg/15"
-                    }`}
-                  >
-                    <span className="inline-block size-1.5 rounded-full bg-accent" />
-                    {s.label}
-                  </span>
-                ))}
-                {working && (
-                  <span className="text-xs text-fg/60">
-                    {item.steps.length === 0 ? "Thinking" : "Working"}… {elapsed}s
-                  </span>
-                )}
-              </div>
+              <Activity key={i} steps={item.steps} working={working} elapsed={elapsed} />
             );
           })}
           {(session.error ?? error) && (
