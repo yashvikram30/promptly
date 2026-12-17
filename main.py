@@ -14,6 +14,19 @@ import db
 import deploy
 
 log = logging.getLogger("promptly")
+
+# One build at a time per person. Without this, someone could start several builds in
+# different projects, and each would be allowed the whole remaining token allowance.
+# It lives in this process's memory, which is correct for a single backend instance.
+_active_runs: dict[str, tuple[int, float]] = {}   # user id -> (project id, started at)
+RUN_STALE_AFTER = 900                              # seconds: a lock this old is ignored
+
+
+def _running_project(user_id: str) -> int | None:
+    entry = _active_runs.get(user_id)
+    if entry and time.time() - entry[1] < RUN_STALE_AFTER:
+        return entry[0]
+    return None
 ERROR_MESSAGE = "Something went wrong while building. Try sending your message again."
 
 app = FastAPI(title="Promptly")
@@ -90,6 +103,11 @@ def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.req
             status_code=429,
             detail="You've used today's token allowance. It resets at midnight UTC.",
         )
+    if _running_project(user["id"]) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Another build is still running. Wait for it to finish, or stop it, then try again.",
+        )
     budget = None if allowance["unlimited"] else allowance["remaining"]
     history = db.list_messages(project_id)
 
@@ -97,6 +115,7 @@ def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.req
         reply = ""
         used = 0
         try:
+            _active_runs[user["id"]] = (project_id, time.time())
             for event in agent.stream_agent(project_id, req.msg, history, budget):
                 if event["type"] == "usage":
                     used += event["tokens"]     # bookkeeping only, not sent to the browser
@@ -114,6 +133,8 @@ def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.req
             yield "data: " + json.dumps({"type": "error", "message": ERROR_MESSAGE}) + "\n\n"
         finally:
             # Runs on success, on errors and when the browser disconnects mid-run.
+            if _active_runs.get(user["id"], (None,))[0] == project_id:
+                del _active_runs[user["id"]]
             db.add_usage(user["id"], used)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
