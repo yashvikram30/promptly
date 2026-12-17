@@ -115,26 +115,51 @@ def run_agent(project_id: int, user_message: str, history: list[dict] | None = N
             })
     return "Stopped: reached the step limit."
 
-def stream_agent(project_id: int, user_message: str, history: list[dict] | None = None):
+LIMIT_MESSAGE = (
+    "You've used today's token allowance, so I stopped here. Anything I already "
+    "wrote is saved. The allowance resets at midnight UTC."
+)
+
+
+def stream_agent(
+    project_id: int,
+    user_message: str,
+    history: list[dict] | None = None,
+    token_budget: int | None = None,
+):
+    """Run the agent and yield events as they happen:
+         {"type": "tool", "name", "path"}   before each tool runs
+         {"type": "usage", "tokens"}         after each model call (tokens that call used)
+         {"type": "reply", "text"}           the final answer
+    token_budget: stop once this many tokens are used in this run. None means no limit.
+    """
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages += history or []
     messages.append({"role": "user", "content": user_message})
+    used = 0
 
     for step in range(MAX_STEPS):
         response = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS)
+        tokens = response.usage.total_tokens if response.usage else 0
+        used += tokens
+        yield {"type": "usage", "tokens": tokens}
+
         message = response.choices[0].message
         messages.append(message)
 
         if not message.tool_calls:
-            yield {"type": "reply", "text": message.content or ""}   # change 1: yield, not return
-            return                                                    # change 2: stop the generator
+            yield {"type": "reply", "text": message.content or ""}
+            return
+
+        # Out of budget: stop before running more tools or making another model call.
+        if token_budget is not None and used >= token_budget:
+            yield {"type": "reply", "text": LIMIT_MESSAGE}
+            return
 
         for call in message.tool_calls:
             args = json.loads(call.function.arguments or "{}")
-            # change 3: yield a tool event first.
             yield {"type": "tool", "name": call.function.name, "path": args.get("path", "")}
             result = run_tool(project_id, call.function.name, call.function.arguments)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
     yield {"type": "reply", "text": "Stopped: reached the step limit."}
-

@@ -2,101 +2,101 @@ import json
 import mimetypes
 import secrets
 import time
-import uuid
-from fastapi import FastAPI, Request, Response, HTTPException
+
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-import db
+from pydantic import BaseModel, Field
+
 import agent
+import auth
+import db
 import deploy
 
 app = FastAPI(title="Promptly")
 db.init_db()
+app.include_router(auth.router)
+
 
 class ChatRequest(BaseModel):
-    msg: str
+    msg: str = Field(min_length=1, max_length=4000)
+
 
 class ProjectRequest(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=80)
+
+
+def owned_project(user: dict, project_id: int) -> dict:
+    """The project if it belongs to this user. Anyone else's looks like a 404."""
+    project = db.get_project(user["id"], project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
-@app.post("/chat")
-def chat(req: ChatRequest):
-    return {"reply": f"You said: {req.msg}"}
 
-def get_user_id(request: Request, response: Response) -> str:
-    uid = request.cookies.get("uid")
-    if not uid:
-        uid = uuid.uuid4().hex
-        response.set_cookie("uid", uid, httponly=True, samesite="lax")
-    return uid
+@app.get("/usage")
+def usage(user: dict = Depends(auth.require_user)):
+    return auth.usage_for(user)
+
 
 @app.post("/projects")
-def create_project(req: ProjectRequest, request: Request, response: Response):
-    user_id = get_user_id(request, response)
-    project_id = db.create_project(user_id, req.name)
+def create_project(req: ProjectRequest, user: dict = Depends(auth.require_user)):
+    project_id = db.create_project(user["id"], req.name)
     return {"id": project_id, "name": req.name}
 
-@app.get("/projects")
-def get_projects(request: Request, response: Response):
-    user_id = get_user_id(request, response)
-    return db.list_projects(user_id)
 
-@app.post("/projects/{project_id}/chat")
-def chat_in_project(project_id: int, req: ChatRequest, request: Request, response: Response):
-    user_id = get_user_id(request, response)
-    project = db.get_project(user_id, project_id)
-    if project is None: 
-        raise HTTPException(status_code=404, detail="Project not found")
-    
-    history = db.list_messages(project_id)
-    reply = agent.run_agent(project_id, req.msg, history)
-    
-    if reply: 
-        # saving user message
-        db.save_message(project_id, "user", req.msg )
-        # saving agent reply
-        db.save_message(project_id, "assistant", reply)
-    
-    return {"reply": reply}
+@app.get("/projects")
+def get_projects(user: dict = Depends(auth.require_user)):
+    return db.list_projects(user["id"])
+
 
 @app.get("/projects/{project_id}/messages")
-def get_messages(project_id: int, request: Request, response: Response):
-    user_id = get_user_id(request, response)
-    if db.get_project(user_id, project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+def get_messages(project_id: int, user: dict = Depends(auth.require_user)):
+    owned_project(user, project_id)
     return db.list_messages(project_id)
 
 
 @app.get("/projects/{project_id}/files")
-def get_files(project_id: int, request: Request, response: Response):
-    user_id = get_user_id(request, response)
-    if db.get_project(user_id, project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+def get_files(project_id: int, user: dict = Depends(auth.require_user)):
+    owned_project(user, project_id)
     return db.get_all_files(project_id)
 
 
 @app.post("/projects/{project_id}/chat/stream")
-def chat_stream(project_id: int, req: ChatRequest, request: Request, response: Response):
-    user_id = get_user_id(request, response)
-    # Check ownership BEFORE streaming starts: after the first byte the status is fixed at 200.
-    if db.get_project(user_id, project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.require_user)):
+    # Every check happens BEFORE streaming starts: after the first byte the status is fixed at 200.
+    owned_project(user, project_id)
 
+    allowance = auth.usage_for(user)
+    if not allowance["unlimited"] and allowance["remaining"] <= 0:
+        raise HTTPException(
+            status_code=429,
+            detail="You've used today's token allowance. It resets at midnight UTC.",
+        )
+    budget = None if allowance["unlimited"] else allowance["remaining"]
     history = db.list_messages(project_id)
 
     def event_stream():
         reply = ""
-        for event in agent.stream_agent(project_id, req.msg, history):
-            if event["type"] == "reply":
-                reply = event["text"]
-            yield f"data: {json.dumps(event)}\n\n"   # one server-sent event
-        if reply:
-            db.save_message(project_id, "user", req.msg)
-            db.save_message(project_id, "assistant", reply)
+        used = 0
+        try:
+            for event in agent.stream_agent(project_id, req.msg, history, budget):
+                if event["type"] == "usage":
+                    used += event["tokens"]     # bookkeeping only, not sent to the browser
+                    continue
+                if event["type"] == "reply":
+                    reply = event["text"]
+                yield f"data: {json.dumps(event)}\n\n"   # one server-sent event
+            if reply:
+                db.save_message(project_id, "user", req.msg)
+                db.save_message(project_id, "assistant", reply)
+        finally:
+            # Runs on success, on errors and when the browser disconnects mid-run.
+            db.add_usage(user["id"], used)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
@@ -106,28 +106,24 @@ _last_deploy: dict[str, float] = {}
 
 
 @app.get("/projects/{project_id}/deployment")
-def get_deployment(project_id: int, request: Request, response: Response):
-    user_id = get_user_id(request, response)
-    if db.get_project(user_id, project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+def get_deployment(project_id: int, user: dict = Depends(auth.require_user)):
+    owned_project(user, project_id)
     return db.get_deployment(project_id)      # {"vercel_name", "url"} or null
 
 
 @app.post("/projects/{project_id}/deploy")
-def deploy_project(project_id: int, request: Request, response: Response):
+def deploy_project(project_id: int, user: dict = Depends(auth.require_user)):
     """Publish the project's files. Only ever called by a user clicking Deploy."""
-    user_id = get_user_id(request, response)
-    if db.get_project(user_id, project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+    owned_project(user, project_id)
 
     files = db.get_all_files(project_id)
     if "index.html" not in files:
         raise HTTPException(status_code=400, detail="Nothing to deploy yet: there is no index.html.")
 
-    wait = DEPLOY_COOLDOWN - (time.monotonic() - _last_deploy.get(user_id, -1e9))
+    wait = DEPLOY_COOLDOWN - (time.monotonic() - _last_deploy.get(user["id"], -1e9))
     if wait > 0:
         raise HTTPException(status_code=429, detail=f"Please wait {int(wait) + 1}s before deploying again.")
-    _last_deploy[user_id] = time.monotonic()
+    _last_deploy[user["id"]] = time.monotonic()
 
     # Redeploys reuse the same Vercel project name, so the public link stays the same.
     existing = db.get_deployment(project_id)
@@ -143,11 +139,9 @@ def deploy_project(project_id: int, request: Request, response: Response):
 
 
 @app.get("/preview/{project_id}/{path:path}")
-def preview(project_id: int, path: str, request: Request, response: Response):
+def preview(project_id: int, path: str, user: dict = Depends(auth.require_user)):
     """Serve one generated file so the site can be opened in the browser."""
-    user_id = get_user_id(request, response)
-    if db.get_project(user_id, project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+    owned_project(user, project_id)
 
     path = path or "index.html"
     content = db.get_file(project_id, path)
