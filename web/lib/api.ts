@@ -7,6 +7,7 @@ export type Files = Record<string, string>;
 // Events sent by POST /projects/{id}/chat/stream
 export type AgentEvent =
   | { type: "tool"; name: string; path: string }
+  | { type: "review"; count: number; fixing: boolean }
   | { type: "reply"; text: string }
   | { type: "error"; message: string };
 

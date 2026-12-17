@@ -56,6 +56,12 @@ function addStep(items: Item[], label: string): Item[] {
   return [...items.slice(0, -1), { kind: "steps", steps }];
 }
 
+function reviewLabel(count: number, fixing: boolean): string {
+  if (count === 0) return "Review: no issues";
+  const n = `${count} issue${count === 1 ? "" : "s"}`;
+  return fixing ? `Review: ${n}, fixing` : `Review: ${n} left`;
+}
+
 function stepLabel(name: string, path: string): string {
   if (name === "write_file") return `Writing ${path}`;
   if (name === "read_file") return `Reading ${path}`;
@@ -252,6 +258,8 @@ export default function Studio() {
         (event) => {
           if (event.type === "tool") {
             patch(id, (s) => ({ ...s, items: addStep(s.items, stepLabel(event.name, event.path)) }));
+          } else if (event.type === "review") {
+            patch(id, (s) => ({ ...s, items: addStep(s.items, reviewLabel(event.count, event.fixing)) }));
           } else if (event.type === "reply") {
             finished = true;
             patch(id, (s) => ({
