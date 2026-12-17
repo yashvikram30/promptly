@@ -29,5 +29,41 @@ export function buildSrcDoc(files: Files): string | null {
     doc.body.appendChild(inline);
   });
 
+  // A srcdoc page has no address of its own, so "#menu" resolves against OUR page and
+  // the iframe would load the whole studio. Handle in-page links ourselves, and keep
+  // relative links and forms from navigating the frame at all.
+  const guard = doc.createElement("script");
+  guard.textContent = `(${GUARD.toString()})();`;
+  doc.body.appendChild(guard);
+
   return "<!DOCTYPE html>" + doc.documentElement.outerHTML;
+}
+
+/** Runs INSIDE the preview iframe (it is stringified into the page). */
+function GUARD() {
+  document.addEventListener(
+    "click",
+    (e) => {
+      const a = (e.target as Element | null)?.closest?.("a");
+      const href = a?.getAttribute("href");
+      if (!a || href === null || href === undefined) return;
+      if (/^(https?:|mailto:|tel:)/i.test(href)) return; // real external links work
+      e.preventDefault();
+      if (href.startsWith("#")) {
+        const id = decodeURIComponent(href.slice(1));
+        const el = id ? document.getElementById(id) : null;
+        if (el) el.scrollIntoView({ behavior: "smooth" });
+        else if (!id) window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "submit",
+    (e) => {
+      const action = (e.target as HTMLFormElement).getAttribute("action") ?? "";
+      if (!/^https?:/i.test(action)) e.preventDefault();
+    },
+    true,
+  );
 }
