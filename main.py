@@ -12,6 +12,7 @@ import agent
 import auth
 import db
 import deploy
+import review
 
 log = logging.getLogger("promptly")
 
@@ -92,6 +93,50 @@ def get_files(project_id: int, user: dict = Depends(auth.require_user)):
     return db.get_all_files(project_id)
 
 
+MAX_REVIEW_ROUNDS = 2      # how many times problems are sent back to the builder
+FIX_PROMPT = (
+    "An automatic check of the site you just built found these problems:\n{problems}\n\n"
+    "Fix them by editing the files. Then reply with one short sentence saying what you changed."
+)
+
+
+def build_with_review(project_id: int, msg: str, history: list[dict], budget: int | None):
+    """Run the builder, then check the files it wrote. If the check finds problems, send them
+    back to the builder, up to MAX_REVIEW_ROUNDS times. Yields the same events as the builder,
+    plus {"type": "review", "count", "fixing"} after each check.
+
+    Only the last reply is sent. The tokens of every round are counted."""
+    prompt, convo, used = msg, history, 0
+    reply = ""
+    for round_no in range(MAX_REVIEW_ROUNDS + 1):
+        left = None if budget is None else budget - used
+        reply, wrote = "", False
+        for event in agent.stream_agent(project_id, prompt, convo, left):
+            if event["type"] == "usage":
+                used += event["tokens"]
+                yield event
+                continue
+            if event["type"] == "reply":
+                reply = event["text"]          # held back until the review is done
+                continue
+            if event["type"] == "tool" and event["name"] == "write_file":
+                wrote = True
+            yield event
+
+        if not wrote:
+            break                              # nothing was written, so there is nothing to check
+        problems = review.check_site(db.get_all_files(project_id))
+        has_budget = budget is None or budget - used > 0
+        fixing = bool(problems) and round_no < MAX_REVIEW_ROUNDS and has_budget
+        yield {"type": "review", "count": len(problems), "fixing": fixing}
+        if not fixing:
+            break
+        log.info("review round %s found %s problems in project %s", round_no + 1, len(problems), project_id)
+        convo = convo + [{"role": "user", "content": prompt}, {"role": "assistant", "content": reply}]
+        prompt = FIX_PROMPT.format(problems="\n".join(f"- {p}" for p in problems))
+    yield {"type": "reply", "text": reply}
+
+
 @app.get("/projects/{project_id}/versions")
 def get_versions(project_id: int, user: dict = Depends(auth.require_user)):
     owned_project(user, project_id)
@@ -144,7 +189,7 @@ def chat_stream(project_id: int, req: ChatRequest, user: dict = Depends(auth.req
         used = 0
         try:
             _active_runs[user["id"]] = (project_id, time.time())
-            for event in agent.stream_agent(project_id, req.msg, history, budget):
+            for event in build_with_review(project_id, req.msg, history, budget):
                 if event["type"] == "usage":
                     used += event["tokens"]     # bookkeeping only, not sent to the browser
                     continue
