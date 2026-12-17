@@ -33,6 +33,16 @@ type Item =
   | { kind: "msg"; role: "user" | "assistant"; content: string }
   | { kind: "steps"; steps: Step[] };
 
+// Everything about one project's chat. Runs keep going when you look at another project,
+// so each project keeps its own copy.
+type Session = { items: Item[]; running: boolean; startedAt: number; error: string | null };
+const EMPTY_SESSION: Session = { items: [], running: false, startedAt: 0, error: null };
+
+/** The server's own message (for example the token limit), or a fallback for network errors. */
+function messageOf(err: unknown, fallback: string): string {
+  return err instanceof Error && !(err instanceof TypeError) ? err.message : fallback;
+}
+
 /** Adds a step to the newest step group (which is the last item while a run is going). */
 function addStep(items: Item[], label: string): Item[] {
   const last = items[items.length - 1];
@@ -59,25 +69,37 @@ export default function Studio() {
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
-  const [items, setItems] = useState<Item[]>([]);
+  const [sessions, setSessions] = useState<Record<number, Session>>({});
   const [files, setFiles] = useState<Files>({});
   const [loading, setLoading] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const [now, setNow] = useState(0);
   const [input, setInput] = useState("");
   const [newName, setNewName] = useState("");
-  const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [liveUrl, setLiveUrl] = useState<string | null>(null);
   const [deploying, setDeploying] = useState(false);
   const [deployNote, setDeployNote] = useState<string | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const controllers = useRef<Record<number, AbortController>>({}); // one per running build
+  const loaded = useRef<Set<number>>(new Set()); // projects whose history is already on screen
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatEnd = useRef<HTMLDivElement | null>(null);
   // Slow requests finish after you have moved on. These let late answers be ignored.
   const activeRef = useRef<number | null>(null); // the project on screen right now
   const loadSeq = useRef(0); // the newest project load wins
-  const runSeq = useRef(0); // the newest agent run wins
+
+  // The chat on screen, plus whether a build is running somewhere else.
+  const session = (activeId !== null && sessions[activeId]) || EMPTY_SESSION;
+  const { items, running } = session;
+  const busyEntry = Object.entries(sessions).find(([k, s]) => s.running && Number(k) !== activeId);
+  const busyId = busyEntry ? Number(busyEntry[0]) : null;
+  const busyName = projects.find((p) => p.id === busyId)?.name ?? "Another project";
+  const anyRunning = Object.values(sessions).some((s) => s.running);
+  const elapsed = Math.max(0, Math.floor((now - session.startedAt) / 1000));
+
+  function patch(id: number, change: (s: Session) => Session) {
+    setSessions((all) => ({ ...all, [id]: change(all[id] ?? EMPTY_SESSION) }));
+  }
 
   // Who is signed in? Signed-out visitors go to /login. Then load their projects.
   useEffect(() => {
@@ -99,10 +121,11 @@ export default function Studio() {
       router.replace("/login");
       return;
     }
-    setError(err instanceof Error && !(err instanceof TypeError) ? err.message : fallback);
+    setError(messageOf(err, fallback));
   }
 
   async function signOut() {
+    Object.values(controllers.current).forEach((c) => c.abort());
     await logout().catch(() => {});
     router.replace("/login");
   }
@@ -118,41 +141,50 @@ export default function Studio() {
     chatEnd.current?.scrollIntoView({ behavior: "smooth" });
   }, [items]);
 
-  // A seconds counter while the agent works, so a long wait does not look stuck.
+  // A seconds counter while a build runs, so a long wait does not look stuck.
   useEffect(() => {
-    if (!running) return;
-    const start = Date.now();
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
-    return () => {
-      clearInterval(timer);
-      setElapsed(0);
-    };
-  }, [running]);
+    if (!anyRunning) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [anyRunning]);
+
+  // Leaving the studio page ends any build that is still running.
+  useEffect(() => {
+    const all = controllers.current;
+    return () => Object.values(all).forEach((c) => c.abort());
+  }, []);
 
   const srcDoc = useMemo(() => buildSrcDoc(files), [files]);
   const fileNames = Object.keys(files);
 
   async function openProject(id: number) {
     if (id === activeRef.current) return;
-    // Leaving a project stops its run. Clear everything now, so nothing from the
-    // old project stays on screen while the new one loads.
-    abortRef.current?.abort();
+    // Leaving a project does not stop its build: it keeps running and keeps its own chat.
+    // Clear the other parts now, so nothing from the old project stays on screen.
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
-    runSeq.current++;
     const seq = ++loadSeq.current;
+    const needHistory = !loaded.current.has(id);
     activeRef.current = id;
     setActiveId(id);
-    setRunning(false);
-    setItems([]);
     setFiles({});
     setLiveUrl(null);
     setError(null);
     setDeployNote(null);
-    setLoading(true);
+    setLoading(needHistory);
     try {
-      const [msgs, fs, dep] = await Promise.all([getMessages(id), getFiles(id), getDeployment(id)]);
+      const [msgs, fs, dep] = await Promise.all([
+        needHistory ? getMessages(id) : Promise.resolve(null),
+        getFiles(id),
+        getDeployment(id),
+      ]);
       if (seq !== loadSeq.current) return; // you already moved to another project
-      setItems(msgs.map((m) => ({ kind: "msg", role: m.role, content: m.content })));
+      if (msgs) {
+        loaded.current.add(id);
+        patch(id, (s) => ({
+          ...s,
+          items: msgs.map((m) => ({ kind: "msg", role: m.role, content: m.content })),
+        }));
+      }
       setFiles(fs);
       setLiveUrl(dep?.url ?? null);
     } catch (err) {
@@ -178,6 +210,7 @@ export default function Studio() {
 
   // Re-read the files shortly after each agent event, so the preview updates live.
   function scheduleRefresh(id: number) {
+    if (activeRef.current !== id) return; // a build in the background: nothing on screen to update
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
     refreshTimer.current = setTimeout(() => {
       getFiles(id)
@@ -189,63 +222,77 @@ export default function Studio() {
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const text = input.trim();
-    if (!text || activeId === null || running) return;
+    if (!text || activeId === null || running || busyId !== null || loading) return;
 
     const id = activeId;
-    const run = ++runSeq.current;
-    const current = () => activeRef.current === id && runSeq.current === run;
     const controller = new AbortController();
-    abortRef.current = controller;
+    controllers.current[id] = controller;
     let finished = false; // got a reply or an error from the server
+    const startedAt = Date.now();
 
     setInput("");
     setError(null);
-    setRunning(true);
-    setItems((it) => [
-      ...it,
-      { kind: "msg", role: "user", content: text },
-      { kind: "steps", steps: [] },
-    ]);
+    setNow(startedAt);
+    patch(id, (s) => ({
+      items: [...s.items, { kind: "msg", role: "user", content: text }, { kind: "steps", steps: [] }],
+      running: true,
+      startedAt,
+      error: null,
+    }));
 
     try {
       await streamChat(
         id,
         text,
         (event) => {
-          if (!current()) return;
           if (event.type === "tool") {
-            setItems((it) => addStep(it, stepLabel(event.name, event.path)));
+            patch(id, (s) => ({ ...s, items: addStep(s.items, stepLabel(event.name, event.path)) }));
           } else if (event.type === "reply") {
             finished = true;
-            setItems((it) => [...it, { kind: "msg", role: "assistant", content: event.text }]);
+            patch(id, (s) => ({
+              ...s,
+              items: [...s.items, { kind: "msg", role: "assistant", content: event.text }],
+            }));
           } else {
             finished = true;
-            setError(event.message);
+            patch(id, (s) => ({ ...s, error: event.message }));
           }
           scheduleRefresh(id);
         },
         controller.signal,
       );
-      if (current() && !finished) {
-        setError("The connection closed before the agent finished. Try sending it again.");
+      if (!finished) {
+        patch(id, (s) => ({
+          ...s,
+          error: "The connection closed before the agent finished. Try sending it again.",
+        }));
       }
     } catch (err) {
-      if (!current()) return; // you left this project, so this run is no longer shown
-      if ((err as Error).name === "AbortError") {
-        setItems((it) => [...it, { kind: "msg", role: "assistant", content: "Stopped." }]);
+      if (err instanceof AuthError) {
+        router.replace("/login");
+      } else if ((err as Error).name === "AbortError") {
+        patch(id, (s) => ({
+          ...s,
+          items: [...s.items, { kind: "msg", role: "assistant", content: "Stopped." }],
+        }));
       } else {
-        fail(err, "Something went wrong while building. Try again.");
+        const message = messageOf(err, "Something went wrong while building. Try again.");
+        patch(id, (s) => ({ ...s, error: message }));
       }
     } finally {
-      if (current()) {
-        setRunning(false);
+      delete controllers.current[id];
+      patch(id, (s) => ({
+        ...s,
+        running: false,
         // Drop the step group if the agent never used a tool.
-        setItems((it) => it.filter((i) => !(i.kind === "steps" && i.steps.length === 0)));
+        items: s.items.filter((i) => !(i.kind === "steps" && i.steps.length === 0)),
+      }));
+      if (activeRef.current === id) {
         getFiles(id)
           .then((fs) => activeRef.current === id && setFiles(fs))
           .catch(() => {});
-        refreshUsage();
       }
+      refreshUsage();
     }
   }
 
@@ -302,13 +349,22 @@ export default function Studio() {
               key={p.id}
               onClick={() => openProject(p.id)}
               aria-current={p.id === activeId}
-              className={`mb-1 block w-full truncate rounded-md px-3 py-2 text-left text-[15px] transition-colors ${focusRing} ${
+              className={`mb-1 flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-[15px] transition-colors ${focusRing} ${
                 p.id === activeId
                   ? "bg-white font-semibold text-night"
                   : "text-peri hover:bg-white/10 hover:text-white"
               }`}
             >
-              {p.name}
+              <span className="truncate">{p.name}</span>
+              {sessions[p.id]?.running && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full bg-marker motion-safe:animate-pulse"
+                  />
+                  <span className="sr-only">(building)</span>
+                </>
+              )}
             </button>
           ))}
         </nav>
@@ -434,20 +490,36 @@ export default function Studio() {
               </div>
             );
           })}
-          {error && <p className="text-[15px] text-red-600 dark:text-red-400">{error}</p>}
+          {(session.error ?? error) && (
+            <p className="text-[15px] text-red-600 dark:text-red-400">{session.error ?? error}</p>
+          )}
           {deployNote && <p className="text-[15px] text-fg/60">{deployNote}</p>}
           <div ref={chatEnd} />
         </div>
 
+        {busyId !== null && (
+          <div className="flex items-center justify-between gap-3 border-t border-fg/15 bg-marker/30 px-4 py-2 text-sm">
+            <span className="truncate">“{busyName}” is still building.</span>
+            <button
+              type="button"
+              onClick={() => openProject(busyId)}
+              className={`shrink-0 font-semibold underline underline-offset-2 ${focusRing}`}
+            >
+              Go to it
+            </button>
+          </div>
+        )}
         <form onSubmit={send} className="flex gap-2 border-t border-fg/15 p-3">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            disabled={activeId === null || outOfTokens}
+            disabled={activeId === null || outOfTokens || loading || busyId !== null}
             placeholder={
               outOfTokens
                 ? "Daily allowance used. Resets at midnight UTC."
-                : activeId === null
+                : busyId !== null
+                  ? `Wait for “${busyName}” to finish, or stop it first.`
+                  : activeId === null
                   ? "Create a project first"
                   : "Describe your site…"
             }
@@ -457,14 +529,14 @@ export default function Studio() {
           {running ? (
             <button
               type="button"
-              onClick={() => abortRef.current?.abort()}
+              onClick={() => activeId !== null && controllers.current[activeId]?.abort()}
               className={`rounded-md bg-raised px-4 py-2 text-[15px] font-semibold ring-1 ring-fg/30 hover:bg-fg/10 ${focusRing}`}
             >
               Stop
             </button>
           ) : (
             <button
-              disabled={activeId === null || outOfTokens || !input.trim()}
+              disabled={activeId === null || outOfTokens || loading || busyId !== null || !input.trim()}
               className={`rounded-md border-2 border-fg bg-marker px-4 py-2 text-[15px] font-bold text-night shadow-[3px_3px_0_0_var(--color-fg)] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:border-transparent disabled:bg-fg/10 disabled:text-fg/40 disabled:shadow-none ${focusRing}`}
             >
               Send
