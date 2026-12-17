@@ -32,15 +32,15 @@ function StartButton({ children }: { children: React.ReactNode }) {
 const TOOLS = [
   {
     name: "list_files",
-    text: "See what is already in the project, so a second request edits the site instead of starting over.",
+    text: "See what is in the project, so a new request edits the site.",
   },
   {
     name: "write_file",
-    text: "Create or replace a file. It always sends the whole file, so a page is never left half written.",
+    text: "Create or replace a file, always whole, never half written.",
   },
   {
     name: "read_file",
-    text: "Open a file before changing it, and look at its own work afterwards.",
+    text: "Open a file before changing it, and check its own work after.",
   },
 ];
 
@@ -74,13 +74,11 @@ export default function Home() {
             <h1 className="text-[clamp(3.4rem,8.4vw,7.2rem)] leading-[0.9] font-extrabold tracking-[-0.015em]">
               Type a sentence. Get a live website.
             </h1>
-            <p className="mt-8 max-w-[34ch] text-xl leading-snug text-peri">
-              Promptly is an AI agent that writes your site&apos;s HTML, CSS and JavaScript while
-              you watch, then publishes it to a public link when you say so.
+            <p className="mt-8 max-w-[30ch] text-xl leading-snug text-peri">
+              An AI agent writes your site while you watch, then publishes it.
             </p>
-            <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-4">
+            <div className="mt-10">
               <StartButton>Start building</StartButton>
-              <span className="text-base text-peri">Static sites: HTML, CSS and JavaScript.</span>
             </div>
           </div>
           <Demo />
@@ -95,8 +93,7 @@ export default function Home() {
               Three tools. That is the whole agent.
             </h2>
             <p className="mt-6 max-w-[38ch] text-xl leading-snug text-fg/75">
-              It can list, read and write files in your project. It has no shell, no web access and
-              no view of anyone else&apos;s work. A run stops after 12 steps.
+              It can only list, read and write files in your project. No shell, no web access.
             </p>
           </div>
           <ul className="flex flex-col divide-y divide-fg/15 border-y border-fg/15">

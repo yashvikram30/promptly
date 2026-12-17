@@ -21,7 +21,7 @@ const bricolage = Bricolage_Grotesque({
 export const metadata: Metadata = {
   title: "Promptly: type a sentence, get a live website",
   description:
-    "Promptly is an AI agent that writes your site's HTML, CSS and JavaScript while you watch, then publishes it to a public link when you click Deploy.",
+    "An AI agent writes your site's HTML, CSS and JavaScript while you watch, then publishes it.",
 };
 
 // Runs before first paint so a dark-mode visitor never sees a white flash.
