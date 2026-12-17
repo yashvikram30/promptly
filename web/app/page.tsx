@@ -2,7 +2,7 @@ import Link from "next/link";
 import Demo from "./demo";
 import ThemeToggle from "./theme-toggle";
 
-// Where the main button goes. When Google sign-in lands this becomes /login.
+// Where the main button goes. The studio sends signed-out visitors on to /login.
 const START_HREF = "/studio";
 const REPO = "https://github.com/yashvikram30/promptly";
 

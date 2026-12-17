@@ -1,17 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AuthError,
   createProject,
   deployProject,
   getDeployment,
   getFiles,
+  getMe,
   getMessages,
+  getUsage,
   listProjects,
+  logout,
   streamChat,
   type ChatMessage,
   type Files,
+  type Me,
   type Project,
 } from "@/lib/api";
 import { buildSrcDoc } from "@/lib/preview";
@@ -29,7 +35,13 @@ function stepLabel(name: string, path: string): string {
   return name;
 }
 
+function fmt(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
+}
+
 export default function Studio() {
+  const router = useRouter();
+  const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -47,12 +59,38 @@ export default function Studio() {
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatEnd = useRef<HTMLDivElement | null>(null);
 
-  // Load this user's projects once.
+  // Who is signed in? Signed-out visitors go to /login. Then load their projects.
   useEffect(() => {
-    listProjects()
-      .then(setProjects)
-      .catch(() => setError("Cannot reach the backend. Is FastAPI running on port 8000?"));
-  }, []);
+    getMe()
+      .then((m) => {
+        setMe(m);
+        return listProjects().then(setProjects);
+      })
+      .catch((err) => {
+        if (err instanceof AuthError) router.replace("/login");
+        else setError("Cannot reach the backend. Is FastAPI running on port 8000?");
+      });
+  }, [router]);
+
+  /** Shows the server's own message (for example the token limit), or a fallback. */
+  function fail(err: unknown, fallback: string) {
+    if (err instanceof AuthError) {
+      router.replace("/login");
+      return;
+    }
+    setError(err instanceof Error && !(err instanceof TypeError) ? err.message : fallback);
+  }
+
+  async function signOut() {
+    await logout().catch(() => {});
+    router.replace("/login");
+  }
+
+  function refreshUsage() {
+    getUsage()
+      .then((usage) => setMe((m) => (m ? { ...m, usage } : m)))
+      .catch(() => {});
+  }
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -73,8 +111,8 @@ export default function Studio() {
       setMessages(msgs);
       setFiles(fs);
       setLiveUrl(dep?.url ?? null);
-    } catch {
-      setError("Could not load that project.");
+    } catch (err) {
+      fail(err, "Could not load that project.");
     }
   }
 
@@ -87,8 +125,8 @@ export default function Studio() {
       setProjects((p) => [...p, project]);
       setNewName("");
       await openProject(project.id);
-    } catch {
-      setError("Could not create the project.");
+    } catch (err) {
+      fail(err, "Could not create the project.");
     }
   }
 
@@ -133,11 +171,12 @@ export default function Studio() {
       if ((err as Error).name === "AbortError") {
         setMessages((m) => [...m, { role: "assistant", content: "Stopped." }]);
       } else {
-        setError("Something went wrong while building. Try again.");
+        fail(err, "Something went wrong while building. Try again.");
       }
     } finally {
       setRunning(false);
       getFiles(id).then(setFiles).catch(() => {});
+      refreshUsage();
     }
   }
 
@@ -151,14 +190,25 @@ export default function Studio() {
       setLiveUrl(result.url);
       if (!result.live) setDeployNote("Deployed. The link may take a few more seconds to start working.");
     } catch (err) {
-      setError((err as Error).message);
+      fail(err, "Deploy failed. Try again.");
     } finally {
       setDeploying(false);
     }
   }
 
   const active = projects.find((p) => p.id === activeId);
+  const outOfTokens = !!me && !me.usage.unlimited && me.usage.remaining === 0;
   const canDeploy = activeId !== null && "index.html" in files && !running && !deploying;
+
+  if (!me) {
+    return (
+      <div className="display grid h-screen place-items-center bg-bg px-6 text-center text-lg text-fg/60">
+        {error ?? "Checking your session…"}
+      </div>
+    );
+  }
+
+  const pct = me.usage.limit ? Math.min(100, Math.round((me.usage.used / me.usage.limit) * 100)) : 0;
 
   return (
     <div className="flex h-screen flex-col bg-bg text-fg lg:flex-row">
@@ -203,6 +253,56 @@ export default function Studio() {
             Add
           </button>
         </form>
+
+        <div className="border-t border-white/20 p-3">
+          <div className="flex items-center gap-2.5">
+            {me.picture ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={me.picture} alt="" referrerPolicy="no-referrer" className="size-8 shrink-0 rounded-full" />
+            ) : (
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/20 font-bold">
+                {(me.name || me.email).charAt(0).toUpperCase()}
+              </span>
+            )}
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="truncate text-[15px] font-semibold">{me.name || me.email}</p>
+              <p className="truncate text-xs text-peri">{me.email}</p>
+            </div>
+            <button
+              onClick={signOut}
+              className={`shrink-0 rounded-md px-2 py-1 text-xs text-peri underline underline-offset-2 hover:text-white ${focusRing}`}
+            >
+              Sign out
+            </button>
+          </div>
+
+          <div className="mt-3 text-xs text-peri">
+            {me.usage.unlimited ? (
+              <p>
+                <span className="rounded bg-marker px-1.5 py-0.5 font-bold text-night">Admin</span>{" "}
+                No daily limit
+              </p>
+            ) : (
+              <>
+                <div
+                  role="progressbar"
+                  aria-label="Tokens used today"
+                  aria-valuemin={0}
+                  aria-valuemax={me.usage.limit ?? 0}
+                  aria-valuenow={me.usage.used}
+                  className="h-1.5 overflow-hidden rounded-full bg-white/20"
+                >
+                  <div className="h-full rounded-full bg-marker" style={{ width: `${pct}%` }} />
+                </div>
+                <p className="mt-1.5">
+                  {outOfTokens
+                    ? "Allowance used. Resets at midnight UTC."
+                    : `${fmt(me.usage.used)} of ${fmt(me.usage.limit ?? 0)} tokens used today`}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
       </aside>
 
       {/* Chat */}
@@ -260,8 +360,14 @@ export default function Studio() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            disabled={activeId === null}
-            placeholder={activeId === null ? "Create a project first" : "Describe your site…"}
+            disabled={activeId === null || outOfTokens}
+            placeholder={
+              outOfTokens
+                ? "Daily allowance used. Resets at midnight UTC."
+                : activeId === null
+                  ? "Create a project first"
+                  : "Describe your site…"
+            }
             aria-label="Message"
             className="min-w-0 flex-1 rounded-md bg-raised px-3 py-2 text-[15px] ring-1 ring-fg/20 outline-none placeholder:text-fg/40 focus:ring-2 focus:ring-ultra disabled:opacity-50 dark:focus:ring-marker"
           />
@@ -275,7 +381,7 @@ export default function Studio() {
             </button>
           ) : (
             <button
-              disabled={activeId === null || !input.trim()}
+              disabled={activeId === null || outOfTokens || !input.trim()}
               className={`rounded-md border-2 border-fg bg-marker px-4 py-2 text-[15px] font-bold text-night shadow-[3px_3px_0_0_var(--color-fg)] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:border-transparent disabled:bg-fg/10 disabled:text-fg/40 disabled:shadow-none ${focusRing}`}
             >
               Send
