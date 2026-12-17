@@ -44,21 +44,6 @@ const TOOLS = [
   },
 ];
 
-const PROMISES = [
-  {
-    title: "It remembers the conversation.",
-    text: "Say “make the header dark blue” and it edits your site. It does not rebuild it.",
-  },
-  {
-    title: "Your projects stay yours.",
-    text: "Every project belongs to your account. Nobody else can open it, preview it or deploy it.",
-  },
-  {
-    title: "Nothing goes public until you click.",
-    text: "The agent has no deploy tool. Press Deploy and you get a public link. Deploy again and the link stays the same.",
-  },
-];
-
 export default function Home() {
   return (
     <div className="display bg-bg text-fg">
@@ -127,25 +112,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* what you control */}
-      <section className="bg-soft">
-        <div className="mx-auto max-w-7xl px-6 py-24 md:px-10 lg:py-32">
-          <h2 className="max-w-[16ch] text-[clamp(2.4rem,5vw,4.4rem)] leading-[0.95] font-extrabold tracking-[-0.015em]">
-            You stay in charge.
-          </h2>
-          <div className="mt-16 flex flex-col gap-14">
-            {PROMISES.map((p) => (
-              <div key={p.title} className="grid gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
-                <h3 className="text-[clamp(1.9rem,3.6vw,3rem)] leading-[0.98] font-bold tracking-[-0.01em]">
-                  {p.title}
-                </h3>
-                <p className="max-w-[40ch] text-lg leading-snug text-fg/80 lg:pt-2">{p.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* closing */}
       <section className="bg-ultra text-white">
         <div className="mx-auto max-w-7xl px-6 py-24 md:px-10 lg:py-32">
@@ -158,16 +124,20 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="bg-night text-peri">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-base md:px-10">
-          <Wordmark className="text-white" />
-          <p>
-            Built with FastAPI, Next.js and Gemini.{" "}
-            <a href={REPO} className={`underline underline-offset-4 hover:text-white ${focus}`}>
-              Source on GitHub
-            </a>
-          </p>
+      <footer className="overflow-hidden bg-night text-peri">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-8 gap-y-2 px-6 pt-10 text-base md:px-10">
+          <p>Built with FastAPI, Next.js and Gemini.</p>
+          <a href={REPO} className={`underline underline-offset-4 hover:text-white ${focus}`}>
+            Source on GitHub
+          </a>
         </div>
+        {/* oversized name, cropped by the bottom edge of the page */}
+        <p
+          aria-hidden="true"
+          className="display select-none px-[1vw] pt-6 text-center text-[29vw] leading-[0.74] font-extrabold tracking-[-0.03em] whitespace-nowrap text-ultra"
+        >
+          promptly
+        </p>
       </footer>
     </div>
   );
