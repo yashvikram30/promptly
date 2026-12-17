@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createProject,
@@ -14,6 +15,10 @@ import {
   type Project,
 } from "@/lib/api";
 import { buildSrcDoc } from "@/lib/preview";
+import ThemeToggle from "../theme-toggle";
+
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-marker";
 
 type Step = { id: number; label: string };
 
@@ -156,52 +161,59 @@ export default function Studio() {
   const canDeploy = activeId !== null && "index.html" in files && !running && !deploying;
 
   return (
-    <div className="flex h-screen flex-col bg-zinc-950 text-zinc-100 lg:flex-row">
+    <div className="flex h-screen flex-col bg-bg text-fg lg:flex-row">
       {/* Projects */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-zinc-800 lg:w-60 lg:border-r lg:border-b-0">
-        <div className="px-4 py-4 text-sm font-semibold tracking-tight">Promptly</div>
-        <nav aria-label="Projects" className="max-h-40 flex-1 overflow-y-auto px-2 lg:max-h-none">
-          {projects.length === 0 && (
-            <p className="px-2 py-1 text-sm text-zinc-500">No projects yet.</p>
-          )}
+      <aside className="flex w-full shrink-0 flex-col bg-ultra text-white lg:w-64">
+        <div className="flex items-center justify-between px-4 py-4">
+          <Link href="/" className={`display text-2xl font-extrabold tracking-tight ${focusRing}`}>
+            promptly<span className="caret" aria-hidden="true" />
+          </Link>
+          <ThemeToggle className="text-peri hover:bg-white/10 hover:text-white" />
+        </div>
+
+        <nav aria-label="Projects" className="max-h-40 flex-1 overflow-y-auto px-3 lg:max-h-none">
+          {projects.length === 0 && <p className="px-2 py-1 text-sm text-peri">No projects yet.</p>}
           {projects.map((p) => (
             <button
               key={p.id}
               onClick={() => openProject(p.id)}
               aria-current={p.id === activeId}
-              className={`mb-1 block w-full truncate rounded-md px-3 py-2 text-left text-sm transition-colors ${
+              className={`mb-1 block w-full truncate rounded-md px-3 py-2 text-left text-[15px] transition-colors ${focusRing} ${
                 p.id === activeId
-                  ? "bg-zinc-800 text-white"
-                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+                  ? "bg-white font-semibold text-night"
+                  : "text-peri hover:bg-white/10 hover:text-white"
               }`}
             >
               {p.name}
             </button>
           ))}
         </nav>
-        <form onSubmit={addProject} className="flex gap-2 border-t border-zinc-800 p-3">
+
+        <form onSubmit={addProject} className="flex gap-2 border-t border-white/20 p-3">
           <input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="New project"
             aria-label="New project name"
-            className="min-w-0 flex-1 rounded-md bg-zinc-900 px-3 py-2 text-sm outline-none ring-1 ring-zinc-800 focus:ring-zinc-600"
+            className="min-w-0 flex-1 rounded-md bg-white/10 px-3 py-2 text-[15px] text-white ring-1 ring-white/30 outline-none placeholder:text-peri focus:ring-2 focus:ring-marker"
           />
-          <button className="rounded-md bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-white">
+          <button
+            className={`rounded-md border-2 border-night bg-marker px-3 py-2 text-[15px] font-bold text-night shadow-[3px_3px_0_0_var(--color-night)] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${focusRing}`}
+          >
             Add
           </button>
         </form>
       </aside>
 
       {/* Chat */}
-      <section className="flex min-h-0 w-full flex-1 flex-col border-b border-zinc-800 lg:w-[26rem] lg:flex-none lg:border-r lg:border-b-0">
-        <header className="truncate border-b border-zinc-800 px-4 py-3 text-sm text-zinc-400">
+      <section className="flex min-h-0 w-full flex-1 flex-col border-b border-fg/15 lg:w-[27rem] lg:flex-none lg:border-r lg:border-b-0">
+        <header className="truncate border-b border-fg/15 px-4 py-3 text-[15px] font-semibold">
           {active ? active.name : "Pick or create a project"}
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
           {active && messages.length === 0 && !running && (
-            <p className="text-sm text-zinc-500">
+            <p className="text-[15px] text-fg/60">
               Describe the site you want, for example: “A landing page for a coffee shop called
               Bean There.”
             </p>
@@ -209,10 +221,10 @@ export default function Studio() {
           {messages.map((m, i) => (
             <div
               key={i}
-              className={`max-w-[90%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm leading-relaxed ${
+              className={`max-w-[90%] rounded-lg px-3 py-2 text-[15px] leading-relaxed whitespace-pre-wrap ${
                 m.role === "user"
-                  ? "ml-auto bg-zinc-100 text-zinc-900"
-                  : "bg-zinc-900 text-zinc-200 ring-1 ring-zinc-800"
+                  ? "ml-auto bg-ultra text-white"
+                  : "bg-raised ring-1 ring-fg/15"
               }`}
             >
               {m.content}
@@ -224,46 +236,47 @@ export default function Studio() {
               {steps.map((s, i) => (
                 <span
                   key={s.id}
-                  className={`rounded-full px-2.5 py-1 font-mono text-xs ring-1 ${
+                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-xs ring-1 ${
                     running && i === steps.length - 1
-                      ? "bg-amber-950 text-amber-300 ring-amber-800"
-                      : "bg-zinc-900 text-zinc-400 ring-zinc-800"
+                      ? "bg-marker text-night ring-night/40"
+                      : "bg-raised text-fg/70 ring-fg/15"
                   }`}
                 >
+                  <span className="inline-block size-1.5 rounded-full bg-accent" />
                   {s.label}
                 </span>
               ))}
               {running && steps.length === 0 && (
-                <span className="text-xs text-zinc-500">Thinking…</span>
+                <span className="text-xs text-fg/60">Thinking…</span>
               )}
             </div>
           )}
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          {deployNote && <p className="text-sm text-zinc-400">{deployNote}</p>}
+          {error && <p className="text-[15px] text-red-600 dark:text-red-400">{error}</p>}
+          {deployNote && <p className="text-[15px] text-fg/60">{deployNote}</p>}
           <div ref={chatEnd} />
         </div>
 
-        <form onSubmit={send} className="flex gap-2 border-t border-zinc-800 p-3">
+        <form onSubmit={send} className="flex gap-2 border-t border-fg/15 p-3">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={activeId === null}
             placeholder={activeId === null ? "Create a project first" : "Describe your site…"}
             aria-label="Message"
-            className="min-w-0 flex-1 rounded-md bg-zinc-900 px-3 py-2 text-sm outline-none ring-1 ring-zinc-800 focus:ring-zinc-600 disabled:opacity-50"
+            className="min-w-0 flex-1 rounded-md bg-raised px-3 py-2 text-[15px] ring-1 ring-fg/20 outline-none placeholder:text-fg/40 focus:ring-2 focus:ring-ultra disabled:opacity-50 dark:focus:ring-marker"
           />
           {running ? (
             <button
               type="button"
               onClick={() => abortRef.current?.abort()}
-              className="rounded-md bg-zinc-800 px-4 py-2 text-sm font-medium hover:bg-zinc-700"
+              className={`rounded-md bg-raised px-4 py-2 text-[15px] font-semibold ring-1 ring-fg/30 hover:bg-fg/10 ${focusRing}`}
             >
               Stop
             </button>
           ) : (
             <button
               disabled={activeId === null || !input.trim()}
-              className="rounded-md bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 hover:bg-white disabled:opacity-40"
+              className={`rounded-md border-2 border-fg bg-marker px-4 py-2 text-[15px] font-bold text-night shadow-[3px_3px_0_0_var(--color-fg)] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:border-transparent disabled:bg-fg/10 disabled:text-fg/40 disabled:shadow-none ${focusRing}`}
             >
               Send
             </button>
@@ -273,32 +286,36 @@ export default function Studio() {
 
       {/* Preview */}
       <section className="flex min-h-0 w-full flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-3">
-          <span className="truncate text-sm text-zinc-400">
-            Preview{fileNames.length > 0 && ` · ${fileNames.join(", ")}`}
-          </span>
-          <div className="flex min-w-0 shrink-0 items-center gap-3">
-            {liveUrl && (
-              <a
-                href={liveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="truncate text-sm text-emerald-400 hover:underline"
-              >
-                {liveUrl.replace("https://", "")}
-              </a>
+        <header className="flex items-center justify-between gap-3 border-b border-fg/15 px-4 py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md bg-raised px-3 py-1.5 font-mono text-xs ring-1 ring-fg/15">
+            {liveUrl ? (
+              <>
+                <span className="inline-block size-1.5 shrink-0 rounded-full bg-emerald-500" />
+                <a
+                  href={liveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="truncate hover:underline"
+                >
+                  {liveUrl.replace("https://", "")}
+                </a>
+              </>
+            ) : (
+              <span className="truncate text-fg/50">
+                preview{fileNames.length > 0 && `: ${fileNames.join(", ")}`}
+              </span>
             )}
-            <button
-              onClick={deploy}
-              disabled={!canDeploy}
-              title={canDeploy ? "Publish this site" : "Build a site first"}
-              className="shrink-0 rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-medium text-emerald-950 hover:bg-emerald-400 disabled:bg-transparent disabled:text-zinc-500 disabled:ring-1 disabled:ring-zinc-800"
-            >
-              {deploying ? "Deploying…" : liveUrl ? "Redeploy" : "Deploy"}
-            </button>
           </div>
+          <button
+            onClick={deploy}
+            disabled={!canDeploy}
+            title={canDeploy ? "Publish this site" : "Build a site first"}
+            className={`shrink-0 rounded-md border-2 border-fg bg-marker px-4 py-1.5 text-[15px] font-bold text-night shadow-[3px_3px_0_0_var(--color-fg)] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:border-transparent disabled:bg-fg/10 disabled:text-fg/40 disabled:shadow-none ${focusRing}`}
+          >
+            {deploying ? "Deploying…" : liveUrl ? "Redeploy" : "Deploy"}
+          </button>
         </header>
-        <div className="flex-1 bg-zinc-900">
+        <div className="flex-1 bg-soft">
           {srcDoc ? (
             <iframe
               title="Site preview"
@@ -307,8 +324,8 @@ export default function Studio() {
               className="h-full w-full bg-white"
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-zinc-500">
-              {active ? "Your site will appear here." : "No project selected."}
+            <div className="display flex h-full items-center justify-center p-8 text-center text-3xl font-extrabold text-fg/30">
+              {active ? "Your site will appear here." : "Pick a project to start."}
             </div>
           )}
         </div>
