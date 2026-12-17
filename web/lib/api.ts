@@ -117,3 +117,23 @@ export async function deployProject(id: number): Promise<{ url: string; live: bo
   if (!res.ok) throw await failure(res, "Deploy failed");
   return res.json();
 }
+
+// Version history: a full copy of the files is saved after each build.
+export type Version = {
+  id: number;
+  label: string;
+  added: number;
+  changed: number;
+  removed: number;
+  created_at: string;
+  current: boolean;
+};
+
+export const listVersions = (id: number) =>
+  fetch(`/api/projects/${id}/versions`).then(json<Version[]>);
+
+export const getVersionFiles = (id: number, versionId: number) =>
+  fetch(`/api/projects/${id}/versions/${versionId}/files`).then(json<Files>);
+
+export const restoreVersion = (id: number, versionId: number) =>
+  fetch(`/api/projects/${id}/versions/${versionId}/restore`, { method: "POST" }).then(json<Files>);

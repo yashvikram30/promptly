@@ -14,15 +14,18 @@ import {
   getUsage,
   listProjects,
   logout,
+  restoreVersion,
   streamChat,
   type Files,
   type Me,
   type Project,
+  type Version,
 } from "@/lib/api";
 import { useBackendReady } from "@/lib/backend";
 import { buildSrcDoc } from "@/lib/preview";
 import ThemeToggle from "../theme-toggle";
 import Account from "./account";
+import History from "./history";
 import SessionCheck from "./session-check";
 import { WakingScreen } from "../waking";
 
@@ -77,6 +80,7 @@ export default function Studio() {
   const [liveUrl, setLiveUrl] = useState<string | null>(null);
   const [deploying, setDeploying] = useState(false);
   const [deployNote, setDeployNote] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{ version: Version; files: Files } | null>(null); // an old version shown in the preview
 
   const controllers = useRef<Record<number, AbortController>>({}); // one per running build
   const loaded = useRef<Set<number>>(new Set()); // projects whose history is already on screen
@@ -152,7 +156,8 @@ export default function Studio() {
     return () => Object.values(all).forEach((c) => c.abort());
   }, []);
 
-  const srcDoc = useMemo(() => buildSrcDoc(files), [files]);
+  const shownFiles = viewing ? viewing.files : files;
+  const srcDoc = useMemo(() => buildSrcDoc(shownFiles), [shownFiles]);
   const fileNames = Object.keys(files);
 
   async function openProject(id: number) {
@@ -168,6 +173,7 @@ export default function Studio() {
     setLiveUrl(null);
     setError(null);
     setDeployNote(null);
+    setViewing(null);
     setLoading(needHistory);
     try {
       const [msgs, fs, dep] = await Promise.all([
@@ -230,6 +236,7 @@ export default function Studio() {
 
     setInput("");
     setError(null);
+    setViewing(null);
     setNow(startedAt);
     patch(id, (s) => ({
       items: [...s.items, { kind: "msg", role: "user", content: text }, { kind: "steps", steps: [] }],
@@ -294,6 +301,23 @@ export default function Studio() {
     }
   }
 
+  function restored(id: number, v: Version, fs: Files) {
+    if (activeRef.current !== id) return;
+    setFiles(fs);
+    setViewing(null);
+    setDeployNote(`Restored \u201c${v.label}\u201d. Deploy to publish it.`);
+  }
+
+  async function restoreViewing() {
+    const id = activeId;
+    if (id === null || !viewing) return;
+    try {
+      restored(id, viewing.version, await restoreVersion(id, viewing.version.id));
+    } catch (err) {
+      if (activeRef.current === id) fail(err, "Could not restore that version.");
+    }
+  }
+
   async function deploy() {
     if (activeId === null || deploying) return;
     const id = activeId;
@@ -314,7 +338,7 @@ export default function Studio() {
 
   const active = projects.find((p) => p.id === activeId);
   const outOfTokens = !!me && !me.usage.unlimited && me.usage.remaining === 0;
-  const canDeploy = activeId !== null && "index.html" in files && !running && !deploying;
+  const canDeploy = activeId !== null && "index.html" in files && !running && !deploying && !viewing;
 
   if (!me) {
     if (!error && wasWaking && !wakeDone) {
@@ -511,6 +535,16 @@ export default function Studio() {
               </span>
             )}
           </div>
+          {activeId !== null && (
+            <History
+              key={activeId}
+              projectId={activeId}
+              disabled={running || deploying || fileNames.length === 0}
+              viewingId={viewing?.version.id ?? null}
+              onView={(version, fs) => activeRef.current === activeId && setViewing({ version, files: fs })}
+              onRestored={(version, fs) => restored(activeId, version, fs)}
+            />
+          )}
           <button
             onClick={deploy}
             disabled={!canDeploy}
@@ -520,6 +554,27 @@ export default function Studio() {
             {deploying ? "Deploying…" : liveUrl ? "Redeploy" : "Deploy"}
           </button>
         </header>
+        {viewing && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-fg/15 bg-marker/40 px-4 py-2 text-sm">
+            <span className="min-w-0 flex-1 truncate">
+              Viewing an older version: <strong>{viewing.version.label}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={restoreViewing}
+              className={`rounded-md border-2 border-fg bg-marker px-2.5 py-0.5 font-bold text-night ${focusRing}`}
+            >
+              Restore this version
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewing(null)}
+              className={`font-semibold underline underline-offset-2 ${focusRing}`}
+            >
+              Back to current
+            </button>
+          </div>
+        )}
         <div className="flex-1 bg-soft">
           {srcDoc ? (
             <iframe
