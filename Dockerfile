@@ -8,7 +8,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Backend code only (the web/ app is deployed separately on Vercel).
-COPY main.py auth.py agent.py tools.py db.py deploy.py ./
+COPY main.py auth.py agent.py tools.py db.py deploy.py review.py ./
 
 RUN useradd --create-home appuser
 USER appuser
