@@ -23,6 +23,7 @@ import { useBackendReady } from "@/lib/backend";
 import { buildSrcDoc } from "@/lib/preview";
 import ThemeToggle from "../theme-toggle";
 import Account from "./account";
+import SessionCheck from "./session-check";
 import { WakingScreen } from "../waking";
 
 const focusRing =
@@ -319,11 +320,7 @@ export default function Studio() {
     if (!error && wasWaking && !wakeDone) {
       return <WakingScreen seconds={seconds} ready={ready} onContinue={() => setWakeDone(true)} />;
     }
-    return (
-      <div className="display grid h-screen place-items-center bg-bg px-6 text-center text-lg text-fg/60">
-        {error ?? "Checking your session…"}
-      </div>
-    );
+    return <SessionCheck error={error} />;
   }
 
   return (
