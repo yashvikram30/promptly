@@ -40,7 +40,7 @@ const TOOLS = [
   },
   {
     name: "read_file",
-    text: "Open a file before changing it, and check its own work after.",
+    text: "Open a file before changing it, and read it back to verify.",
   },
 ];
 
@@ -106,6 +106,10 @@ export default function Home() {
               </li>
             ))}
           </ul>
+          <p className="max-w-[52ch] text-lg leading-snug text-fg/80 lg:col-start-2">
+            After it finishes, a checker reads the saved site for broken links and missing files,
+            and sends any problems back to be fixed, up to two times.
+          </p>
         </div>
       </section>
 
