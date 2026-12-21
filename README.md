@@ -2,7 +2,7 @@
 
 Describe a website in a chat. An AI agent writes the files while you watch, checks its own work, shows a live preview, and one click deploys it to a public URL.
 
-**Live:** https://promptly-alpha-one.vercel.app (sign in with Google; each user has a daily token allowance)
+**Live:** https://promptly-ide.vercel.app (sign in with Google; each user has a daily token allowance)
 
 ![Landing page](docs/screenshots/landing-light.png)
 
